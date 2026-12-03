@@ -14,6 +14,15 @@ export default function RedirectPage() {
 
     const resolveLink = async () => {
       try {
+        const isGitHubPages = typeof window !== 'undefined' && window.location.hostname.includes('github.io');
+        if (!isGitHubPages && typeof window !== 'undefined') {
+          const backendBase = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
+            ? 'http://127.0.0.1:8000'
+            : window.location.origin;
+          window.location.replace(`${backendBase}/${shortCode}`);
+          return;
+        }
+
         // First check in-browser storage (for GitHub Pages demo mode)
         const demoLinks = JSON.parse(localStorage.getItem('demo_links') || '[]');
         let link = demoLinks.find(

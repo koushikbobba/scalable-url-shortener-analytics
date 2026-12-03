@@ -397,7 +397,7 @@ api.interceptors.response.use(
   async (error) => {
     const config = error.config;
     // If running on GitHub Pages OR server returned 405 (Static host limitation)
-    if (isGitHubPages || error.response?.status === 405 || !error.response) {
+    if (isGitHubPages || error.response?.status === 405) {
       try {
         const mockRes = await handleMockRequest(config);
         return mockRes;
