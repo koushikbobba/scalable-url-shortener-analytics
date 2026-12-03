@@ -92,9 +92,36 @@ def is_service_available(host, port, timeout=0.05):
     except Exception:
         return False
 
+def is_postgres_usable():
+    if not is_service_available(DB_HOST, DB_PORT, timeout=0.2):
+        return False
+    try:
+        import psycopg2
+        conn = psycopg2.connect(
+            dbname=DB_NAME,
+            user=DB_USER,
+            password=DB_PASSWORD,
+            host=DB_HOST,
+            port=DB_PORT,
+            connect_timeout=1,
+        )
+        conn.close()
+        return True
+    except Exception:
+        return False
+
+def is_redis_usable(url):
+    try:
+        import redis
+        r = redis.from_url(url, socket_connect_timeout=0.1, socket_timeout=0.1)
+        return bool(r.ping())
+    except Exception:
+        return False
+
 IS_TESTING = 'pytest' in sys.modules or 'test' in sys.argv
-HAS_POSTGRES = is_service_available(DB_HOST, DB_PORT)
-HAS_REDIS = is_service_available('localhost', 6379)
+HAS_POSTGRES = False if IS_TESTING else is_postgres_usable()
+REDIS_URL = os.getenv('REDIS_URL', 'redis://localhost:6379/0')
+HAS_REDIS = False if IS_TESTING else is_redis_usable(REDIS_URL)
 
 USE_SQLITE = os.getenv('USE_SQLITE', str(not HAS_POSTGRES)).lower() in ('true', '1')
 
