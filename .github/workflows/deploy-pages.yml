@@ -39,7 +39,7 @@ jobs:
       - name: Copy Extra Artifacts
         run: |
           cp viva_interview_dashboard.html frontend/dist/viva.html
-          cp LinkStream_MERN_Architecture_and_Learning_Guide.pdf frontend/dist/
+          cp LinkStream_Django_Interview_and_Study_Guide.pdf frontend/dist/
 
       - name: Upload Pages Artifact
         uses: actions/upload-pages-artifact@v3
