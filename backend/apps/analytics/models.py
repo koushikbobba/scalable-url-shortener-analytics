@@ -1,3 +1,4 @@
+import uuid
 from django.db import models
 from django.utils import timezone
 from apps.links.models import Link
@@ -5,6 +6,13 @@ from apps.links.models import Link
 
 class ClickEvent(models.Model):
     id = models.BigAutoField(primary_key=True)
+    event_id = models.UUIDField(
+        unique=True,
+        null=True,
+        blank=True,
+        db_index=True,
+        help_text="Unique idempotency key per click event for At-Least-Once Kafka deduplication"
+    )
     link = models.ForeignKey(
         Link,
         on_delete=models.CASCADE,

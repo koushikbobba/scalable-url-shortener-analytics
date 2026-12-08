@@ -1,4 +1,5 @@
 import time
+import uuid
 import logging
 from django.http import HttpResponseRedirect, JsonResponse, HttpResponse
 from django.utils import timezone
@@ -134,6 +135,7 @@ class RedirectShortCodeView(APIView):
         geo = extract_geo_location(request)
 
         event_payload = {
+            "event_id": str(uuid.uuid4()),
             "event_type": "link_clicked",
             "link_id": destination_data["id"],
             "short_code": short_code,

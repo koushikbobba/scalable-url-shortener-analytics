@@ -70,12 +70,12 @@ def run_consumer():
 
     try:
         while RUNNING:
+            events_batch = []
             try:
                 msg_pack = consumer.poll(timeout_ms=1000, max_records=500)
                 if not msg_pack:
                     continue
 
-                events_batch = []
                 for tp, messages in msg_pack.items():
                     for msg in messages:
                         events_batch.append(msg.value)
@@ -92,12 +92,21 @@ def run_consumer():
 
             except Exception as loop_err:
                 logger.error(f"Error during consumer poll/processing loop: {loop_err}", exc_info=True)
-                # DLQ Routing for unrecoverable malformed events
-                try:
-                    dlq_topic = getattr(settings, 'KAFKA_TOPIC_LINK_CLICKS_DLQ', 'link-clicks-dlq')
-                    logger.warning(f"Routing unprocessable batch ({len(events_batch)} events) to Dead-Letter Queue topic: {dlq_topic}")
-                except Exception as dlq_err:
-                    logger.error(f"DLQ dispatch failed: {dlq_err}")
+                # DLQ Routing for unrecoverable malformed batches
+                if events_batch:
+                    try:
+                        from kafka_pipeline.producer import ClickEventProducer
+                        dlq_topic = getattr(settings, 'KAFKA_TOPIC_LINK_CLICKS_DLQ', 'link-clicks-dlq')
+                        dlq_producer = ClickEventProducer.get_producer()
+                        if dlq_producer is not None:
+                            dlq_producer.send(
+                                dlq_topic,
+                                value={"error": str(loop_err), "events": events_batch}
+                            )
+                            dlq_producer.flush(timeout=2)
+                        logger.warning(f"Routed unprocessable batch ({len(events_batch)} events) to Dead-Letter Queue topic: {dlq_topic}")
+                    except Exception as dlq_err:
+                        logger.error(f"DLQ dispatch failed: {dlq_err}")
                 time.sleep(2)
 
 

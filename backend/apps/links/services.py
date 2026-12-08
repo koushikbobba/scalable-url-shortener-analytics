@@ -1,5 +1,7 @@
 import json
 import logging
+import random
+import time
 from datetime import datetime
 from django.conf import settings
 from django.core.cache import cache
@@ -78,28 +80,49 @@ class LinkService:
         }
         """
         cache_key = f"{CACHE_KEY_PREFIX}{short_code}"
+        lock_key = f"{LOCK_KEY_PREFIX}{short_code}"
 
         # 1. Attempt Redis cache read
-        try:
-            cached_data = cache.get(cache_key)
-            if cached_data:
-                if isinstance(cached_data, str):
-                    cached_data = json.loads(cached_data)
-                if cached_data.get("not_found"):
-                    return None
-                cached_data["from_cache"] = True
-                return cached_data
-        except Exception as e:
-            logger.error(f"Redis cache read error for short_code '{short_code}': {e}")
+        def _read_cache():
+            try:
+                cached_data = cache.get(cache_key)
+                if cached_data:
+                    if isinstance(cached_data, str):
+                        cached_data = json.loads(cached_data)
+                    if cached_data.get("not_found"):
+                        return {"_negative_hit": True}
+                    cached_data["from_cache"] = True
+                    return cached_data
+            except Exception as e:
+                logger.error(f"Redis cache read error for short_code '{short_code}': {e}")
+            return None
 
-        # 2. Cache Miss: Query PostgreSQL
+        hit = _read_cache()
+        if hit is not None:
+            return None if hit.get("_negative_hit") else hit
+
+        # 2. Cache Miss with Stampede / Thundering Herd Mutex (SET NX)
+        lock_acquired = False
+        try:
+            lock_acquired = bool(cache.add(lock_key, "1", timeout=5))
+        except Exception:
+            lock_acquired = False
+
+        if not lock_acquired:
+            for _ in range(3):
+                time.sleep(0.015 + random.uniform(0, 0.015))
+                hit = _read_cache()
+                if hit is not None:
+                    return None if hit.get("_negative_hit") else hit
+
+        # 3. Query PostgreSQL (single flight winner or fallback if lock timed out)
         try:
             link = Link.objects.filter(short_code=short_code).values(
                 'id', 'original_url', 'is_active', 'expires_at'
             ).first()
 
             if not link:
-                # Cache negative result briefly (e.g., 60 seconds) to prevent Cache Penetration attacks
+                # Cache negative result briefly (60s) to prevent Cache Penetration attacks
                 try:
                     cache.set(cache_key, json.dumps({"not_found": True}), timeout=60)
                 except Exception:
@@ -114,13 +137,19 @@ class LinkService:
                 "from_cache": False
             }
 
-            # 3. Populate Redis with calculated TTL
+            # 4. Populate Redis with calculated TTL
             cls._populate_cache_with_ttl(cache_key, payload, link["expires_at"])
             return payload
 
         except Exception as e:
             logger.error(f"Database error during short_code lookup '{short_code}': {e}")
             return None
+        finally:
+            if lock_acquired:
+                try:
+                    cache.delete(lock_key)
+                except Exception:
+                    pass
 
     @classmethod
     def _populate_cache_with_ttl(cls, cache_key: str, payload: dict, expires_at: datetime | None):

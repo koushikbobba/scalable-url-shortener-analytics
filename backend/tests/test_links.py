@@ -63,3 +63,24 @@ class TestLinkOperations:
         }
         response = auth_client.post(url, payload, format='json')
         assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+    def test_ssrf_blocks_localhost_private_and_dns_rebinding(self, auth_client, monkeypatch):
+        url = '/api/links/'
+        blocked_urls = [
+            'http://localhost:8000/admin',
+            'http://127.0.0.1/secret',
+            'http://169.254.169.254/latest/meta-data/',
+            'http://10.0.0.1/internal',
+            'http://0.0.0.0:3000/',
+        ]
+        for bad in blocked_urls:
+            resp = auth_client.post(url, {'original_url': bad}, format='json')
+            assert resp.status_code == status.HTTP_400_BAD_REQUEST
+
+        # Simulate a domain resolving via DNS to an internal private IP (DNS rebinding)
+        monkeypatch.setattr(
+            "apps.common.utils.socket.getaddrinfo",
+            lambda host, port: [(2, 1, 6, '', ('10.24.0.15', 0))]
+        )
+        rebind_resp = auth_client.post(url, {'original_url': 'https://rebind-test.example.com/hook'}, format='json')
+        assert rebind_resp.status_code == status.HTTP_400_BAD_REQUEST
